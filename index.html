@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EliteAuction - Lelang Akun Game Aman</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        @keyframes pulse-blue { 0% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); } 70% { box-shadow: 0 0 0 10px rgba(59, 130, 246, 0); } 100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); } }
+        .bid-animate { animation: pulse-blue 1s; }
+    </style>
+</head>
+<body class="bg-gray-950 text-white font-sans">
+    <div class="max-w-5xl mx-auto py-10 px-4">
+        <!-- Header -->
+        <div class="flex flex-col md:flex-row justify-between items-start md:items-center bg-gray-900 p-6 rounded-t-2xl border-b-2 border-blue-600">
+            <div>
+                <h1 id="itemName" class="text-2xl font-bold text-blue-400">Loading...</h1>
+                <p id="escrowText" class="text-sm text-gray-400 mt-1 italic italic">Memuat status keamanan...</p>
+            </div>
+            <div id="statusBadge" class="mt-4 md:mt-0 px-4 py-2 rounded-full text-xs font-bold bg-yellow-600">
+                MENUNGGU PEMBAYARAN
+            </div>
+        </div>
+
+        <!-- Dashboard -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
+            <!-- Info Harga & Waktu -->
+            <div class="lg:col-span-2 space-y-6">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="bg-gray-900 p-8 rounded-2xl text-center border border-gray-800">
+                        <p class="text-gray-500 uppercase tracking-widest text-xs">Harga Tertinggi</p>
+                        <h2 class="text-5xl font-black mt-2 text-white">Rp <span id="currentBid">0</span></h2>
+                        <p class="text-blue-400 mt-2 font-medium">@<span id="highestBidder">-</span></p>
+                    </div>
+                    <div class="bg-gray-900 p-8 rounded-2xl text-center border border-gray-800">
+                        <p class="text-gray-500 uppercase tracking-widest text-xs">Sisa Waktu</p>
+                        <h2 id="timer" class="text-5xl font-mono font-bold mt-2 text-red-500">00:00:00</h2>
+                    </div>
+                </div>
+
+                <!-- Input Bid -->
+                <div class="bg-blue-900/20 p-6 rounded-2xl border border-blue-500/30">
+                    <div class="flex gap-4">
+                        <input type="number" id="bidInput" placeholder="Masukkan angka bid..." class="flex-1 bg-gray-800 border border-gray-700 p-4 rounded-xl outline-none focus:border-blue-500 transition text-xl font-bold">
+                        <button onclick="placeBid()" class="bg-blue-600 hover:bg-blue-700 px-8 py-4 rounded-xl font-black tracking-tighter transition transform active:scale-95">AJUKAN BID</button>
+                    </div>
+                    <p class="text-xs text-gray-500 mt-3">*Minimal kenaikan bid adalah Rp 50.000</p>
+                </div>
+            </div>
+
+            <!-- History & Admin -->
+            <div class="bg-gray-900 p-6 rounded-2xl border border-gray-800 h-fit">
+                <h3 class="text-lg font-bold mb-4 border-b border-gray-800 pb-2">Riwayat Bid</h3>
+                <div id="bidHistory" class="space-y-3 max-h-60 overflow-y-auto pr-2 text-sm">
+                    <!-- History items -->
+                </div>
+
+                <div class="mt-8 pt-6 border-t border-gray-800">
+                    <p class="text-[10px] text-gray-600 mb-2 uppercase font-bold">Admin Console (Simulasi)</p>
+                    <div class="flex flex-col gap-2">
+                        <button onclick="adminConfirm()" class="text-[10px] bg-green-900/30 text-green-400 border border-green-800 p-2 rounded hover:bg-green-800 hover:text-white transition">Konfirmasi Dana Pembeli</button>
+                        <button onclick="adminRelease()" class="text-[10px] bg-purple-900/30 text-purple-400 border border-purple-800 p-2 rounded hover:bg-purple-800 hover:text-white transition">Lepas Dana ke Penjual</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        let auctionEnd;
+
+        socket.on('init', (data) => updateUI(data));
+        socket.on('updateAuction', (data) => {
+            updateUI(data);
+            document.getElementById('currentBid').parentElement.classList.add('bid-animate');
+            setTimeout(() => document.getElementById('currentBid').parentElement.classList.remove('bid-animate'), 1000);
+        });
+
+        socket.on('errorMsg', (msg) => alert(msg));
+        socket.on('timeExtended', (newTime) => {
+            auctionEnd = newTime;
+            alert("WAKTU DIPERPANJANG! Seseorang melakukan bid di detik terakhir.");
+        });
+
+        function updateUI(data) {
+            auctionEnd = data.endTime;
+            document.getElementById('itemName').innerText = data.itemName;
+            document.getElementById('currentBid').innerText = data.currentBid.toLocaleString('id-ID');
+            document.getElementById('highestBidder').innerText = data.highestBidder;
+            
+            // Update Escrow
+            const badge = document.getElementById('statusBadge');
+            const escrowText = document.getElementById('escrowText');
+            if(data.escrowStatus === "AWAITING_PAYMENT") {
+                badge.className = "px-4 py-2 rounded-full text-xs font-bold bg-yellow-600";
+                badge.innerText = "MENUNGGU PEMBAYARAN";
+                escrowText.innerText = "Pembeli belum mentransfer dana ke Admin.";
+            } else if(data.escrowStatus === "HELD_BY_ADMIN") {
+                badge.className = "px-4 py-2 rounded-full text-xs font-bold bg-green-600";
+                badge.innerText = "DANA DI AMANKAN ADMIN";
+                escrowText.innerText = "Dana aman di Admin. Penjual wajib mengirimkan data akun sekarang!";
+            } else {
+                badge.className = "px-4 py-2 rounded-full text-xs font-bold bg-blue-600";
+                badge.innerText = "TRANSAKSI SELESAI";
+                escrowText.innerText = "Dana telah diteruskan ke penjual. Akun telah berpindah tangan.";
+            }
+
+            // Update History
+            const historyDiv = document.getElementById('bidHistory');
+            historyDiv.innerHTML = data.history.map(h => `
+                <div class="flex justify-between items-center p-2 bg-gray-800 rounded">
+                    <span>${h.bidder}</span>
+                    <span class="font-bold text-blue-400 text-xs">Rp ${h.amount.toLocaleString()}</span>
+                </div>
+            `).join('');
+        }
+
+        function placeBid() {
+            const amount = document.getElementById('bidInput').value;
+            const username = prompt("Masukkan nama Anda untuk Bid:", "Gamer_" + Math.floor(Math.random()*1000));
+            if(amount && username) {
+                socket.emit('placeBid', { amount, username });
+                document.getElementById('bidInput').value = "";
+            }
+        }
+
+        function adminConfirm() { socket.emit('adminAction', 'CONFIRM_ESCROW'); }
+        function adminRelease() { socket.emit('adminAction', 'RELEASE_PAYMENT'); }
+
+        setInterval(() => {
+            if(!auctionEnd) return;
+            const now = Date.now();
+            const diff = auctionEnd - now;
+            if(diff <= 0) {
+                document.getElementById('timer').innerText = "BERAKHIR";
+                return;
+            }
+            const h = Math.floor(diff / 3600000);
+            const m = Math.floor((diff % 3600000) / 60000);
+            const s = Math.floor((diff % 60000) / 1000);
+            document.getElementById('timer').innerText = 
+                `${h.toString().padStart(2,'0')}:${m.toString().padStart(2,'0')}:${s.toString().padStart(2,'0')}`;
+        }, 1000);
+    </script>
+</body>
+</html>
